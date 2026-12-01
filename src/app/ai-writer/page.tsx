@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { Lead, Message, MessageTone, MessageType } from "@/types/database";
-import { PenTool, Copy, Check, CheckCircle2 } from "lucide-react";
+import { PenTool, Copy, Check, CheckCircle2, MessageCircle } from "lucide-react";
 
 const MESSAGE_TYPES: Array<{ value: MessageType; label: string }> = [
   { value: "cold_email", label: "Cold Email" },
@@ -267,19 +267,41 @@ export default function AIWriterPage() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={handleCopy}
-                disabled={!bodyText}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-white px-3 py-1.5 text-sm font-medium text-[#1E293B] hover:bg-[#F8FAFC] disabled:opacity-50"
-              >
-                {copied ? (
-                  <Check className="h-4 w-4 text-[#16A34A]" />
-                ) : (
-                  <Copy className="h-4 w-4" />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  disabled={!bodyText}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-white px-3 py-1.5 text-sm font-medium text-[#1E293B] hover:bg-[#F8FAFC] disabled:opacity-50"
+                >
+                  {copied ? (
+                    <Check className="h-4 w-4 text-[#16A34A]" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
+                  <span>{copied ? "Copied" : "Copy"}</span>
+                </button>
+
+                {bodyText && (
+                  <a
+                    href={(() => {
+                      const targetLeadId = activeMessage?.lead_id || leadId;
+                      const lead = leads.find((l) => l.id === targetLeadId);
+                      const digits = (lead?.phone || "").replace(/\D/g, "");
+                      const encoded = encodeURIComponent(bodyText);
+                      return digits
+                        ? `https://wa.me/${digits}?text=${encoded}`
+                        : `https://wa.me/?text=${encoded}`;
+                    })()}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#BBF7D0] bg-[#F0FDF4] px-3 py-1.5 text-sm font-medium text-[#16A34A] hover:bg-[#DCFCE7]"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    <span>Open in WhatsApp</span>
+                  </a>
                 )}
-                <span>{copied ? "Copied" : "Copy"}</span>
-              </button>
+              </div>
 
               {activeMessage && (
                 <div className="flex items-center gap-2">

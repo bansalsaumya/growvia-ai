@@ -373,6 +373,16 @@ export default function LeadsCrmPage() {
                     <span className="font-medium text-[#1E293B]">
                       {selectedLead.phone ?? "Not Found"}
                     </span>
+                    {selectedLead.phone && (
+                      <a
+                        href={`https://wa.me/${selectedLead.phone.replace(/\D/g, "")}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="ml-2 text-[#16A34A] hover:underline"
+                      >
+                        Chat on WhatsApp
+                      </a>
+                    )}
                   </div>
                   <div>
                     <span className="text-[#64748B]">Website: </span>
