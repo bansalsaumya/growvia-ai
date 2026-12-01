@@ -369,46 +369,141 @@ export async function runLeadHunter(
         );
       }
     } else if (searchKey) {
-      // Fallback to configurable search provider if Places API is not configured
-      const searchRes = await searchWebProvider(query, perIndustry);
-      if (searchRes.error) {
-        errors.push(searchRes.error);
-        continue;
+      const provider = process.env.SEARCH_API_PROVIDER || "serper";
+      let usedPlaces = false;
+
+      // Prefer Serper Google Maps Places endpoint for real local businesses (name, phone, website)
+      if (provider === "serper") {
+        try {
+          const placesResp = await fetch("https://google.serper.dev/places", {
+            method: "POST",
+            headers: {
+              "X-API-KEY": searchKey,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              q: query,
+              num: Math.min(20, perIndustry * 2),
+            }),
+          });
+
+          if (placesResp.ok) {
+            const pJson = await placesResp.json();
+            const places = Array.isArray(pJson.places) ? pJson.places : [];
+            if (places.length > 0) {
+              usedPlaces = true;
+              for (const place of places) {
+                if (discovered.length >= params.limit) break;
+
+                const businessName: string = (place.title || "").trim();
+                if (!businessName) continue;
+
+                const rawWebsite: string | null = place.website || null;
+                const normalized = normalizeWebsiteUrl(rawWebsite);
+
+                if (params.websiteRequirement === "with_website" && !rawWebsite) continue;
+                if (params.websiteRequirement === "without_website" && rawWebsite) continue;
+
+                const dedupKey =
+                  normalized || `${businessName.toLowerCase()}::${params.city.toLowerCase()}`;
+                if (seenNormalized.has(dedupKey)) continue;
+                seenNormalized.add(dedupKey);
+
+                const verification = await verifyWebsiteAndExtractPublicInfo(rawWebsite);
+                const phone: string | null = place.phoneNumber || null;
+                const sourceUrl: string = place.placeId
+                  ? `https://www.google.com/maps/place/?q=place_id:${place.placeId}`
+                  : rawWebsite ||
+                    `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                      `${businessName} ${locationText}`
+                    )}`;
+
+                const verificationStatus: VerificationStatus =
+                  rawWebsite && verification.website_status === "active" && (phone || verification.email)
+                    ? "verified"
+                    : phone || rawWebsite
+                      ? "partial"
+                      : "unverified";
+
+                const score = calculateLeadScore({
+                  industry,
+                  website_url: rawWebsite,
+                  website_status: verification.website_status,
+                  email: verification.email,
+                  phone,
+                  source_url: sourceUrl,
+                });
+
+                if (score < params.minScore) continue;
+
+                discovered.push({
+                  business_name: businessName,
+                  industry,
+                  country: params.country,
+                  city: params.city,
+                  website_url: rawWebsite,
+                  normalized_website: normalized,
+                  email: verification.email,
+                  phone,
+                  instagram_url: verification.instagram_url,
+                  linkedin_url: verification.linkedin_url,
+                  source_url: sourceUrl,
+                  verification_status: verificationStatus,
+                  website_status: verification.website_status,
+                  lead_score: score,
+                });
+              }
+            }
+          }
+        } catch (err) {
+          errors.push(
+            `Serper Places (${industry}): ${err instanceof Error ? err.message : "Request failed"}`
+          );
+        }
       }
-      for (const item of searchRes.results) {
-        if (discovered.length >= params.limit) break;
-        const normalized = normalizeWebsiteUrl(item.link);
-        if (!normalized || seenNormalized.has(normalized)) continue;
-        seenNormalized.add(normalized);
 
-        const verification = await verifyWebsiteAndExtractPublicInfo(item.link);
-        const score = calculateLeadScore({
-          industry,
-          website_url: item.link,
-          website_status: verification.website_status,
-          email: verification.email,
-          phone: null,
-          source_url: item.link,
-        });
+      if (!usedPlaces) {
+        // Fallback to organic web search
+        const searchRes = await searchWebProvider(query, perIndustry);
+        if (searchRes.error) {
+          errors.push(searchRes.error);
+          continue;
+        }
+        for (const item of searchRes.results) {
+          if (discovered.length >= params.limit) break;
+          const normalized = normalizeWebsiteUrl(item.link);
+          if (!normalized || seenNormalized.has(normalized)) continue;
+          seenNormalized.add(normalized);
 
-        if (score < params.minScore) continue;
+          const verification = await verifyWebsiteAndExtractPublicInfo(item.link);
+          const score = calculateLeadScore({
+            industry,
+            website_url: item.link,
+            website_status: verification.website_status,
+            email: verification.email,
+            phone: null,
+            source_url: item.link,
+          });
 
-        discovered.push({
-          business_name: item.title.split(" - ")[0].split(" | ")[0].trim() || normalized,
-          industry,
-          country: params.country,
-          city: params.city,
-          website_url: item.link,
-          normalized_website: normalized,
-          email: verification.email,
-          phone: null,
-          instagram_url: verification.instagram_url,
-          linkedin_url: verification.linkedin_url,
-          source_url: item.link,
-          verification_status: verification.website_status === "active" ? "partial" : "unverified",
-          website_status: verification.website_status,
-          lead_score: score,
-        });
+          if (score < params.minScore) continue;
+
+          discovered.push({
+            business_name: item.title.split(" - ")[0].split(" | ")[0].trim() || normalized,
+            industry,
+            country: params.country,
+            city: params.city,
+            website_url: item.link,
+            normalized_website: normalized,
+            email: verification.email,
+            phone: null,
+            instagram_url: verification.instagram_url,
+            linkedin_url: verification.linkedin_url,
+            source_url: item.link,
+            verification_status: verification.website_status === "active" ? "partial" : "unverified",
+            website_status: verification.website_status,
+            lead_score: score,
+          });
+        }
       }
     }
   }
