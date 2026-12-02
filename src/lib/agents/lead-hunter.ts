@@ -247,6 +247,7 @@ export interface LeadHunterParams {
   country: string;
   city: string;
   industries: string[];
+  customQuery?: string;
   limit: number;
   websiteRequirement: "all" | "with_website" | "without_website";
   minScore: number;
@@ -271,15 +272,24 @@ export async function runLeadHunter(
   const discovered: DiscoveredBusiness[] = [];
   const errors: string[] = [];
   const seenNormalized = new Set<string>();
-  const perIndustry = Math.max(1, Math.ceil(params.limit / params.industries.length));
+  const customTrimmed = params.customQuery?.trim() || "";
+  const searchTargets = customTrimmed ? [customTrimmed] : params.industries;
+  if (searchTargets.length === 0) {
+    return { leads: [], errors: ["Please select an industry or enter a custom keyword."] };
+  }
+  const perIndustry = Math.max(1, Math.ceil(params.limit / searchTargets.length));
 
-  for (const industry of params.industries) {
+  for (const target of searchTargets) {
     if (discovered.length >= params.limit) break;
 
+    const industry = customTrimmed ? params.industries[0] || customTrimmed : target;
     const locationText = params.city
       ? `${params.city}, ${params.country}`
       : params.country;
-    const query = `${industry} in ${locationText}`;
+    const query =
+      customTrimmed && /\bin\b/i.test(target)
+        ? `${target}${params.country && !target.toLowerCase().includes(params.country.toLowerCase()) ? `, ${params.country}` : ""}`
+        : `${target} in ${locationText}`;
 
     if (placesKey) {
       try {

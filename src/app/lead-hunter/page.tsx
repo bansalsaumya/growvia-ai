@@ -10,6 +10,7 @@ import { Search, Download, Plus, ExternalLink, RotateCcw } from "lucide-react";
 export default function LeadHunterPage() {
   const [country, setCountry] = useState("India");
   const [city, setCity] = useState("Delhi");
+  const [customQuery, setCustomQuery] = useState("");
   const [selectedIndustries, setSelectedIndustries] = useState<string[]>([
     "Real Estate",
     "Restaurants & Cafes",
@@ -49,8 +50,8 @@ export default function LeadHunterPage() {
 
   async function handleSearch(e?: React.FormEvent) {
     if (e) e.preventDefault();
-    if (selectedIndustries.length === 0) {
-      setError("Please select at least one industry.");
+    if (selectedIndustries.length === 0 && !customQuery.trim()) {
+      setError("Please select at least one industry or enter a custom keyword.");
       return;
     }
 
@@ -66,6 +67,7 @@ export default function LeadHunterPage() {
           country,
           city,
           industries: selectedIndustries,
+          customQuery: customQuery.trim(),
           limit,
           websiteRequirement,
           minScore,
@@ -385,6 +387,22 @@ export default function LeadHunterPage() {
               className="w-full rounded-md border border-[#E2E8F0] px-3 py-2 text-sm"
             />
           </div>
+        </div>
+
+        <div className="mt-4">
+          <label className="mb-1 block text-xs font-medium text-[#1E293B]">
+            Custom Keyword / Exact Search (Optional)
+          </label>
+          <input
+            type="text"
+            value={customQuery}
+            onChange={(e) => setCustomQuery(e.target.value)}
+            placeholder="e.g. PG, Boys PG, Dental Clinic, or PG in Ahmedabad"
+            className="w-full rounded-md border border-[#E2E8F0] px-3 py-2 text-sm"
+          />
+          <p className="mt-1 text-xs text-[#64748B]">
+            Type a specific business keyword (e.g. &quot;PG&quot; with City &quot;Ahmedabad&quot;) to find exact local businesses instead of broad industry categories.
+          </p>
         </div>
 
         <div className="mt-4">

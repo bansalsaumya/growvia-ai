@@ -3,16 +3,21 @@ import { createClient } from "@/lib/supabase/server";
 import { runLeadHunter } from "@/lib/agents/lead-hunter";
 import { z } from "zod";
 
-const huntSchema = z.object({
-  country: z.string().min(1),
-  city: z.string().optional().default(""),
-  industries: z.array(z.string().min(1)).min(1),
-  limit: z.number().int().min(1).max(30).default(10),
-  websiteRequirement: z
-    .enum(["all", "with_website", "without_website"])
-    .default("all"),
-  minScore: z.number().int().min(0).max(100).default(0),
-});
+const huntSchema = z
+  .object({
+    country: z.string().min(1),
+    city: z.string().optional().default(""),
+    industries: z.array(z.string().min(1)).optional().default([]),
+    customQuery: z.string().optional().default(""),
+    limit: z.number().int().min(1).max(30).default(10),
+    websiteRequirement: z
+      .enum(["all", "with_website", "without_website"])
+      .default("all"),
+    minScore: z.number().int().min(0).max(100).default(0),
+  })
+  .refine((d) => d.industries.length > 0 || d.customQuery.trim().length > 0, {
+    message: "Please select at least one industry or enter a custom keyword.",
+  });
 
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
