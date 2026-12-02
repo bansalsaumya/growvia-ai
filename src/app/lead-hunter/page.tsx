@@ -5,7 +5,8 @@ import { AppShell } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TARGET_COUNTRIES, TARGET_INDUSTRIES } from "@/lib/constants";
 import type { Lead } from "@/types/database";
-import { Search, Download, Plus, ExternalLink, RotateCcw } from "lucide-react";
+import { Search, Download, Plus, ExternalLink, RotateCcw, Sparkles, CheckCircle2 } from "lucide-react";
+import Link from "next/link";
 
 export default function LeadHunterPage() {
   const [country, setCountry] = useState("India");
@@ -24,6 +25,8 @@ export default function LeadHunterPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Lead[]>([]);
+  const [processingId, setProcessingId] = useState<string | null>(null);
+  const [processedIds, setProcessedIds] = useState<Record<string, boolean>>({});
   const [summary, setSummary] = useState<{
     discovered: number;
     savedCount: number;
@@ -122,6 +125,32 @@ export default function LeadHunterPage() {
       setError(err instanceof Error ? err.message : "Failed to add manual lead");
     } finally {
       setManualSaving(false);
+    }
+  }
+
+  async function handleQuickProcess(leadId: string) {
+    setProcessingId(leadId);
+    setError(null);
+    try {
+      const res = await fetch("/api/agents/quick-process", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lead_id: leadId }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Audit & Pitch failed");
+      setProcessedIds((prev) => ({ ...prev, [leadId]: true }));
+      setResults((prev) =>
+        prev.map((l) =>
+          l.id === leadId
+            ? { ...l, lead_score: json.lead_score ?? l.lead_score, lead_status: "draft_ready" }
+            : l
+        )
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Audit & Pitch failed");
+    } finally {
+      setProcessingId(null);
     }
   }
 
@@ -493,6 +522,7 @@ export default function LeadHunterPage() {
                   <th className="px-4 py-3 font-medium">Verification</th>
                   <th className="px-4 py-3 font-medium">Score</th>
                   <th className="px-4 py-3 font-medium">Source</th>
+                  <th className="px-4 py-3 font-medium">1-Click Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0]">
@@ -543,6 +573,36 @@ export default function LeadHunterPage() {
                       >
                         Source
                       </a>
+                    </td>
+                    <td className="px-4 py-3">
+                      {processedIds[lead.id] ? (
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex items-center gap-1 rounded bg-[#DCFCE7] px-2 py-1 text-xs font-medium text-[#15803D]">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Pitch Ready
+                          </span>
+                          <Link
+                            href="/ai-writer"
+                            className="text-xs font-medium text-[#3B82F6] hover:underline"
+                          >
+                            Open Draft
+                          </Link>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={processingId === lead.id}
+                          onClick={() => handleQuickProcess(lead.id)}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-xs font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] disabled:opacity-60"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          <span>
+                            {processingId === lead.id
+                              ? "Processing..."
+                              : "Audit & Pitch"}
+                          </span>
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

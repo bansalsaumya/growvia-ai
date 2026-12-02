@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getUserSettings } from "@/lib/settings";
-import { fetchRecentInboxMessages } from "@/lib/google/gmail";
+import { syncGmailRepliesForOwner } from "@/lib/google/sync-replies";
 import { createCalendarMeeting } from "@/lib/google/calendar";
 import {
   analyzeLeadReply,
@@ -118,103 +118,15 @@ export async function POST(req: NextRequest) {
     const data = parsed.data;
 
     if (data.action === "sync_replies") {
-      const inbox = await fetchRecentInboxMessages(user.id, 15);
-      let matched = 0;
-      const processed: Array<{ lead_id: string; category: string }> = [];
-
-      for (const msg of inbox) {
-        const { data: lead } = await supabase
-          .from("leads")
-          .select("*")
-          .eq("owner_id", user.id)
-          .ilike("email", msg.fromEmail)
-          .maybeSingle();
-
-        if (!lead) continue;
-
-        // Avoid duplicate conversation entries for same message content
-        const { data: existingConv } = await supabase
-          .from("conversations")
-          .select("id")
-          .eq("owner_id", user.id)
-          .eq("lead_id", lead.id)
-          .eq("email_thread_id", msg.threadId)
-          .eq("sender_type", "lead")
-          .ilike("message_content", `%${msg.body.slice(0, 60)}%`)
-          .maybeSingle();
-
-        if (existingConv) continue;
-
-        const analysis = await analyzeLeadReply({
-          provider: settings.ai_provider,
-          lead,
-          replyContent: msg.body,
-          conversationHistory: [],
-        });
-
-        await supabase.from("conversations").insert({
-          owner_id: user.id,
-          lead_id: lead.id,
-          email_thread_id: msg.threadId,
-          message_content: msg.body,
-          sender_type: "lead",
-          reply_category: analysis.reply_category,
-        });
-
-        // Save suggested reply as draft (never auto-send)
-        await supabase.from("messages").insert({
-          owner_id: user.id,
-          lead_id: lead.id,
-          message_type: "suggested_reply",
-          subject: `Re: ${msg.subject || lead.business_name}`,
-          message_body: analysis.suggested_reply,
-          language: settings.default_language,
-          generation_status: "generated",
-          approval_status: "draft",
-        });
-
-        const nextStatus = mapReplyCategoryToLeadStatus(
-          analysis.reply_category,
-          analysis.opted_out
-        );
-        await supabase
-          .from("leads")
-          .update({ lead_status: nextStatus, assigned_agent: "ai_closer" })
-          .eq("id", lead.id);
-
-        if (analysis.opted_out && lead.email) {
-          await supabase.from("suppression_list").upsert(
-            {
-              owner_id: user.id,
-              email: lead.email.toLowerCase(),
-              reason: "reply_opt_out",
-            },
-            { onConflict: "owner_id,email" }
-          );
-        } else if (nextStatus !== "not_interested") {
-          const followupDate = new Date();
-          followupDate.setDate(
-            followupDate.getDate() + analysis.suggested_followup_days
-          );
-          await supabase.from("followups").insert({
-            owner_id: user.id,
-            lead_id: lead.id,
-            followup_date: followupDate.toISOString(),
-            followup_type: "email",
-            followup_status: "pending",
-            notes: `AI Closer follow-up (${analysis.reply_category})`,
-          });
-        }
-
-        matched++;
-        processed.push({ lead_id: lead.id, category: analysis.reply_category });
-      }
-
-      return NextResponse.json({
-        scanned: inbox.length,
-        matched,
-        processed,
+      const result = await syncGmailRepliesForOwner({
+        db: supabase,
+        ownerId: user.id,
+        aiProvider: settings.ai_provider,
+        defaultLanguage: settings.default_language,
+        maxMessages: 15,
       });
+
+      return NextResponse.json(result);
     }
 
     if (data.action === "analyze_reply") {

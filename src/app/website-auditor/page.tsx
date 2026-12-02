@@ -4,7 +4,8 @@ import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { Audit, Lead } from "@/types/database";
-import { Globe, RotateCcw } from "lucide-react";
+import { Globe, RotateCcw, Download } from "lucide-react";
+import { exportAuditPdf } from "@/lib/pdf/export";
 
 type AuditWithLead = Audit & {
   leads?: {
@@ -160,7 +161,24 @@ export default function WebsiteAuditorPage() {
                   : "— Website Opportunity Report"}
               </h2>
             </div>
-            <StatusBadge label={activeAudit.audit_status} />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const selectedLeadObj = leads.find((l) => l.id === selectedLeadId);
+                  const bizName =
+                    selectedLeadObj?.business_name ||
+                    activeAudit.website_url ||
+                    "Website Audit";
+                  exportAuditPdf(activeAudit, bizName);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-medium text-[#1E293B] hover:bg-[#F8FAFC]"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Download PDF</span>
+              </button>
+              <StatusBadge label={activeAudit.audit_status} />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">

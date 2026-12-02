@@ -5,7 +5,8 @@ import { AppShell } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { FREELANCE_SERVICES } from "@/lib/constants";
 import type { Conversation, Lead, Meeting, Proposal } from "@/types/database";
-import { RefreshCw, Calendar, FileText, Handshake } from "lucide-react";
+import { RefreshCw, Calendar, FileText, Handshake, Download } from "lucide-react";
+import { exportProposalPdf } from "@/lib/pdf/export";
 
 interface CloserData {
   leads: Lead[];
@@ -393,11 +394,26 @@ export default function AICloserPage() {
                   <div className="mt-4 divide-y divide-[#E2E8F0] rounded-md border border-[#E2E8F0]">
                     {data.proposals.slice(0, 4).map((p) => (
                       <div key={p.id} className="p-3 text-xs">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-[#1E293B]">
                             {p.leads?.business_name ?? "Lead"} — {p.service_name}
                           </span>
-                          <StatusBadge label={p.proposal_status} />
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                exportProposalPdf(
+                                  p,
+                                  p.leads?.business_name ?? "Client"
+                                )
+                              }
+                              className="inline-flex items-center gap-1 rounded border border-[#E2E8F0] bg-white px-2 py-0.5 text-[11px] font-medium text-[#1E293B] hover:bg-[#F8FAFC]"
+                            >
+                              <Download className="h-3 w-3" />
+                              <span>PDF</span>
+                            </button>
+                            <StatusBadge label={p.proposal_status} />
+                          </div>
                         </div>
                         <p className="mt-1 line-clamp-2 text-[#64748B]">
                           {p.proposal_content}

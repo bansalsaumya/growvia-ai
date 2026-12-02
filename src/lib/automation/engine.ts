@@ -5,6 +5,7 @@ import { runWebsiteAudit } from "@/lib/agents/website-auditor";
 import { calculateLeadScore } from "@/lib/agents/scoring";
 import { generatePersonalizedMessage } from "@/lib/agents/writer";
 import { sendGmailMessage } from "@/lib/google/gmail";
+import { syncGmailRepliesForOwner } from "@/lib/google/sync-replies";
 
 export interface AutomationRunSummary {
   discovered: number;
@@ -13,6 +14,7 @@ export interface AutomationRunSummary {
   draftsGenerated: number;
   followupsProcessed: number;
   autoEmailsSent: number;
+  repliesSynced: number;
   errors: string[];
 }
 
@@ -88,6 +90,7 @@ export async function runFullPipelineForOwner(
     draftsGenerated: 0,
     followupsProcessed: 0,
     autoEmailsSent: 0,
+    repliesSynced: 0,
     errors: [],
   };
 
@@ -416,6 +419,25 @@ export async function runFullPipelineForOwner(
           }
         }
       }
+    }
+
+    // STEP 6: Sync Gmail Replies into AI Closer (drafts suggested replies, never auto-sends)
+    try {
+      const syncRes = await syncGmailRepliesForOwner({
+        db: admin,
+        ownerId,
+        aiProvider,
+        defaultLanguage: language,
+        maxMessages: 15,
+      });
+      summary.repliesSynced = syncRes.matched;
+    } catch (syncErr) {
+      // Non-fatal if Gmail OAuth is not connected
+      summary.errors.push(
+        `Gmail reply sync: ${
+          syncErr instanceof Error ? syncErr.message : "Skipped"
+        }`
+      );
     }
 
     if (logRow?.id) {

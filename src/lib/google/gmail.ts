@@ -1,4 +1,5 @@
 import { google } from "googleapis";
+import * as cheerio from "cheerio";
 import { getAuthorizedGoogleClient } from "@/lib/google/oauth";
 
 function encodeBase64Url(input: string): string {
@@ -61,18 +62,43 @@ function extractEmailAddress(headerValue: string): string {
   return headerValue.trim().toLowerCase();
 }
 
-function decodeBody(payload: {
+type GmailPayloadPart = {
+  mimeType?: string | null;
   body?: { data?: string | null };
-  parts?: Array<{ mimeType?: string | null; body?: { data?: string | null } }>;
-}): string {
-  if (payload.body?.data) {
-    return Buffer.from(payload.body.data, "base64url").toString("utf-8");
-  }
-  if (payload.parts) {
-    const plain = payload.parts.find((p) => p.mimeType === "text/plain");
-    if (plain?.body?.data) {
-      return Buffer.from(plain.body.data, "base64url").toString("utf-8");
+  parts?: GmailPayloadPart[];
+};
+
+function findPartBody(
+  parts: GmailPayloadPart[] | undefined,
+  mimeType: string
+): string | null {
+  if (!parts) return null;
+  for (const part of parts) {
+    if (part.mimeType === mimeType && part.body?.data) {
+      return Buffer.from(part.body.data, "base64url").toString("utf-8");
     }
+    if (part.parts) {
+      const nested = findPartBody(part.parts, mimeType);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+function decodeBody(payload: GmailPayloadPart): string {
+  if (payload.body?.data) {
+    const raw = Buffer.from(payload.body.data, "base64url").toString("utf-8");
+    if (payload.mimeType === "text/html") {
+      return cheerio.load(raw).text().replace(/\s+/g, " ").trim();
+    }
+    return raw;
+  }
+  const plain = findPartBody(payload.parts, "text/plain");
+  if (plain) return plain;
+
+  const html = findPartBody(payload.parts, "text/html");
+  if (html) {
+    return cheerio.load(html).text().replace(/\s+/g, " ").trim();
   }
   return "";
 }

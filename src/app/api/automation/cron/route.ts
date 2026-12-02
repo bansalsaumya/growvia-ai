@@ -3,10 +3,10 @@ import { createServiceRoleClient } from "@/lib/supabase/server";
 import { runFullPipelineForOwner } from "@/lib/automation/engine";
 
 /**
- * Server-side scheduled cron endpoint (invoked by Supabase pg_cron, Vercel Cron, or external scheduler).
- * Runs independently without requiring the browser or Antigravity to be open.
+ * Server-side scheduled cron endpoint (invoked by Vercel Cron, Supabase pg_cron, or external scheduler).
+ * Runs independently without requiring the browser to be open.
  */
-export async function POST(req: NextRequest) {
+async function handleCron(req: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
   const authHeader = req.headers.get("authorization") || "";
 
@@ -53,3 +53,10 @@ export async function POST(req: NextRequest) {
   }
 }
 
+export async function GET(req: NextRequest) {
+  return handleCron(req);
+}
+
+export async function POST(req: NextRequest) {
+  return handleCron(req);
+}

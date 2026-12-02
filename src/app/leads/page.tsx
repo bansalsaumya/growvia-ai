@@ -14,7 +14,7 @@ import type {
   Message,
   Proposal,
 } from "@/types/database";
-import { Search, Trash2, ExternalLink } from "lucide-react";
+import { Search, Trash2, ExternalLink, Sparkles } from "lucide-react";
 
 export default function LeadsCrmPage() {
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -31,6 +31,7 @@ export default function LeadsCrmPage() {
     "overview" | "audits" | "messages" | "activity"
   >("overview");
   const [detailLoading, setDetailLoading] = useState(false);
+  const [quickProcessing, setQuickProcessing] = useState(false);
   const [related, setRelated] = useState<{
     audits: Audit[];
     messages: Message[];
@@ -408,6 +409,49 @@ export default function LeadsCrmPage() {
                 </div>
 
                 <div className="mt-4 space-y-3">
+                  <button
+                    type="button"
+                    disabled={quickProcessing}
+                    onClick={async () => {
+                      if (!selectedLead) return;
+                      setQuickProcessing(true);
+                      setError(null);
+                      try {
+                        const res = await fetch("/api/agents/quick-process", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ lead_id: selectedLead.id }),
+                        });
+                        const json = await res.json();
+                        if (!res.ok) throw new Error(json.error || "Quick process failed");
+                        const updatedLead: Lead = {
+                          ...selectedLead,
+                          lead_score: json.lead_score ?? selectedLead.lead_score,
+                          lead_status: "draft_ready",
+                        };
+                        setSelectedLead(updatedLead);
+                        setStatusDraft("draft_ready");
+                        setLeads((prev) =>
+                          prev.map((l) => (l.id === updatedLead.id ? updatedLead : l))
+                        );
+                        await openLead(updatedLead);
+                      } catch (err) {
+                        setError(
+                          err instanceof Error ? err.message : "Quick process failed"
+                        );
+                      } finally {
+                        setQuickProcessing(false);
+                      }
+                    }}
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-xs font-medium text-[#1D4ED8] hover:bg-[#DBEAFE] disabled:opacity-60"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>
+                      {quickProcessing
+                        ? "Running Audit & Writing Pitch..."
+                        : "1-Click Audit & Write Pitch"}
+                    </span>
+                  </button>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#1E293B]">
                       Lead Status
