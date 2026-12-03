@@ -1,0 +1,304 @@
+/**
+ * Server-only AI image generation provider layer.
+ * Supports Google Gemini native image models and optional OpenAI Image API.
+ * Never returns placeholder images: every failure throws an ImageGenError.
+ */
+
+export type ImageProviderName = "gemini" | "openai";
+export type ImageAspect = "1:1" | "4:5" | "9:16" | "16:9";
+
+export interface ReferenceImage {
+  mimeType: string;
+  base64: string;
+}
+
+export interface GeneratedImage {
+  mimeType: string;
+  base64: string;
+  provider: ImageProviderName;
+  model: string;
+  modelNote: string;
+}
+
+export type ImageGenErrorCode =
+  | "not_configured"
+  | "quota_or_billing"
+  | "auth"
+  | "safety_blocked"
+  | "no_image_returned"
+  | "provider_error";
+
+export class ImageGenError extends Error {
+  code: ImageGenErrorCode;
+  httpStatus: number;
+  provider: ImageProviderName;
+
+  constructor(
+    code: ImageGenErrorCode,
+    message: string,
+    provider: ImageProviderName,
+    httpStatus = 500
+  ) {
+    super(message);
+    this.code = code;
+    this.provider = provider;
+    this.httpStatus = httpStatus;
+  }
+}
+
+export function getGeminiImageModel(): string {
+  return process.env.GEMINI_IMAGE_MODEL || "gemini-3.1-flash-image";
+}
+
+export function getOpenAIImageModel(): string {
+  return process.env.OPENAI_IMAGE_MODEL || "gpt-image-1";
+}
+
+export function getImageProviderStatus() {
+  return {
+    gemini: {
+      configured: Boolean(process.env.GEMINI_API_KEY),
+      model: getGeminiImageModel(),
+      billingNote:
+        "Gemini image models require a Google AI Studio project with billing enabled. Free-tier image quota may be 0.",
+      pricingUrl: "https://ai.google.dev/gemini-api/docs/pricing",
+    },
+    openai: {
+      configured: Boolean(process.env.OPENAI_API_KEY),
+      model: getOpenAIImageModel(),
+      billingNote: "OpenAI Image API is a paid, usage-billed API.",
+      pricingUrl: "https://openai.com/api/pricing/",
+    },
+    defaultProvider: (process.env.IMAGE_PROVIDER === "openai"
+      ? "openai"
+      : "gemini") as ImageProviderName,
+    costPerImageUsd: process.env.IMAGE_COST_PER_IMAGE_USD
+      ? Number(process.env.IMAGE_COST_PER_IMAGE_USD)
+      : null,
+  };
+}
+
+function classifyHttpError(
+  provider: ImageProviderName,
+  status: number,
+  message: string
+): ImageGenError {
+  const lower = message.toLowerCase();
+  if (status === 429 || lower.includes("quota") || lower.includes("billing")) {
+    return new ImageGenError(
+      "quota_or_billing",
+      `${provider === "gemini" ? "Gemini" : "OpenAI"} image quota exceeded or billing not enabled: ${message}`,
+      provider,
+      429
+    );
+  }
+  if (status === 401 || status === 403) {
+    return new ImageGenError(
+      "auth",
+      `${provider} API key is invalid or lacks access to the image model: ${message}`,
+      provider,
+      status
+    );
+  }
+  if (lower.includes("safety") || lower.includes("policy")) {
+    return new ImageGenError("safety_blocked", message, provider, 400);
+  }
+  return new ImageGenError("provider_error", message, provider, status || 500);
+}
+
+async function generateWithGemini(params: {
+  prompt: string;
+  aspect: ImageAspect;
+  references: ReferenceImage[];
+}): Promise<GeneratedImage> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new ImageGenError(
+      "not_configured",
+      "GEMINI_API_KEY is not configured on the server.",
+      "gemini",
+      400
+    );
+  }
+
+  const model = getGeminiImageModel();
+  const parts: Array<Record<string, unknown>> = [];
+  for (const ref of params.references.slice(0, 4)) {
+    parts.push({ inlineData: { mimeType: ref.mimeType, data: ref.base64 } });
+  }
+  parts.push({ text: params.prompt });
+
+  const resp = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts }],
+        generationConfig: {
+          responseModalities: ["TEXT", "IMAGE"],
+          imageConfig: { aspectRatio: params.aspect },
+        },
+      }),
+      signal: AbortSignal.timeout(110000),
+    }
+  );
+
+  const json = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw classifyHttpError(
+      "gemini",
+      resp.status,
+      json?.error?.message || `HTTP ${resp.status}`
+    );
+  }
+
+  const candidate = json?.candidates?.[0];
+  const outParts: Array<{
+    text?: string;
+    inlineData?: { mimeType?: string; data?: string };
+  }> = candidate?.content?.parts ?? [];
+  const imagePart = outParts.find((p) => p.inlineData?.data);
+
+  if (!imagePart?.inlineData?.data) {
+    const finish = candidate?.finishReason || json?.promptFeedback?.blockReason;
+    const text = outParts.map((p) => p.text || "").join(" ").trim();
+    if (finish && /safety|block|prohibited/i.test(String(finish))) {
+      throw new ImageGenError(
+        "safety_blocked",
+        `Gemini blocked this request (${finish}). Rephrase the prompt.`,
+        "gemini",
+        400
+      );
+    }
+    throw new ImageGenError(
+      "no_image_returned",
+      `Gemini returned no image${finish ? ` (finishReason: ${finish})` : ""}${
+        text ? `: ${text.slice(0, 200)}` : ""
+      }`,
+      "gemini",
+      502
+    );
+  }
+
+  return {
+    mimeType: imagePart.inlineData.mimeType || "image/png",
+    base64: imagePart.inlineData.data,
+    provider: "gemini",
+    model,
+    modelNote: outParts.map((p) => p.text || "").join(" ").trim().slice(0, 300),
+  };
+}
+
+function openAISizeFor(aspect: ImageAspect): string {
+  if (aspect === "1:1") return "1024x1024";
+  if (aspect === "16:9") return "1536x1024";
+  return "1024x1536"; // 4:5 and 9:16 -> closest supported portrait size
+}
+
+async function generateWithOpenAI(params: {
+  prompt: string;
+  aspect: ImageAspect;
+  references: ReferenceImage[];
+}): Promise<GeneratedImage> {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    throw new ImageGenError(
+      "not_configured",
+      "OPENAI_API_KEY is not configured on the server.",
+      "openai",
+      400
+    );
+  }
+  const model = getOpenAIImageModel();
+  const size = openAISizeFor(params.aspect);
+
+  let resp: Response;
+  if (params.references.length > 0) {
+    const form = new FormData();
+    form.append("model", model);
+    form.append("prompt", params.prompt);
+    form.append("size", size);
+    params.references.slice(0, 4).forEach((ref, idx) => {
+      const ext = ref.mimeType.split("/")[1] || "png";
+      form.append(
+        "image[]",
+        new Blob([Buffer.from(ref.base64, "base64")], { type: ref.mimeType }),
+        `reference-${idx}.${ext}`
+      );
+    });
+    resp = await fetch("https://api.openai.com/v1/images/edits", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: form,
+      signal: AbortSignal.timeout(110000),
+    });
+  } else {
+    resp = await fetch("https://api.openai.com/v1/images/generations", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ model, prompt: params.prompt, size, n: 1 }),
+      signal: AbortSignal.timeout(110000),
+    });
+  }
+
+  const json = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw classifyHttpError(
+      "openai",
+      resp.status,
+      json?.error?.message || `HTTP ${resp.status}`
+    );
+  }
+  const b64 = json?.data?.[0]?.b64_json;
+  if (!b64) {
+    throw new ImageGenError(
+      "no_image_returned",
+      "OpenAI returned no image data.",
+      "openai",
+      502
+    );
+  }
+  return {
+    mimeType: "image/png",
+    base64: b64,
+    provider: "openai",
+    model,
+    modelNote: json?.data?.[0]?.revised_prompt || "",
+  };
+}
+
+export async function generateImage(params: {
+  provider: ImageProviderName;
+  prompt: string;
+  aspect: ImageAspect;
+  references: ReferenceImage[];
+}): Promise<GeneratedImage> {
+  return params.provider === "openai"
+    ? generateWithOpenAI(params)
+    : generateWithGemini(params);
+}
+
+/** Fetch a remote image (e.g. Media Library public URL) as a reference. */
+export async function fetchReferenceFromUrl(url: string): Promise<ReferenceImage> {
+  const resp = await fetch(url, { signal: AbortSignal.timeout(15000) });
+  if (!resp.ok) {
+    throw new Error(`Could not load reference image (${resp.status}).`);
+  }
+  const mimeType = resp.headers.get("content-type") || "image/png";
+  if (!mimeType.startsWith("image/")) {
+    throw new Error("Reference file is not an image.");
+  }
+  const buf = Buffer.from(await resp.arrayBuffer());
+  if (buf.byteLength > 8 * 1024 * 1024) {
+    throw new Error("Reference image is larger than 8 MB.");
+  }
+  return { mimeType, base64: buf.toString("base64") };
+}
+

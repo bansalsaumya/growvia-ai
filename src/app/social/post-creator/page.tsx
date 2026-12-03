@@ -6,7 +6,8 @@ import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { useBrand } from "@/components/BrandContext";
 import type { MediaAsset } from "@/types/social";
-import { Download, Send, Plus, Trash2 } from "lucide-react";
+import { AIImageStudio } from "@/components/social/AIImageStudio";
+import { Download, Send, Plus, Trash2, Sparkles, Sliders } from "lucide-react";
 
 type CanvasFormat = "square" | "portrait" | "story";
 type TemplateStyle = "product_showcase" | "educational" | "promotional";
@@ -53,6 +54,7 @@ function PostCreatorInner() {
   const { activeBrand } = useBrand();
   const searchParams = useSearchParams();
   const initialTitle = searchParams.get("title") || "";
+  const [studioMode, setStudioMode] = useState<"ai" | "manual">("ai");
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [format, setFormat] = useState<CanvasFormat>("square");
@@ -293,13 +295,45 @@ function PostCreatorInner() {
 
   return (
     <AppShell
-      title="AI Post & Carousel Creator"
+      title="AI Post & Image Studio"
       subtitle={
         activeBrand
-          ? `Free template-based studio for ${activeBrand.business_name} (PNG & JPEG export)`
+          ? `Generate real AI social media posts & carousels or design manually for ${activeBrand.business_name}`
           : "Select a brand to design posts"
       }
+      actions={
+        <div className="flex items-center gap-1 rounded-md border border-[#E2E8F0] bg-white p-1">
+          <button
+            type="button"
+            onClick={() => setStudioMode("ai")}
+            className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium ${
+              studioMode === "ai"
+                ? "bg-[#3B82F6] text-white"
+                : "text-[#64748B] hover:bg-[#F8FAFC]"
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>AI Image Studio</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStudioMode("manual")}
+            className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium ${
+              studioMode === "manual"
+                ? "bg-[#1E3A5F] text-white"
+                : "text-[#64748B] hover:bg-[#F8FAFC]"
+            }`}
+          >
+            <Sliders className="h-3.5 w-3.5" />
+            <span>Manual Canvas Designer</span>
+          </button>
+        </div>
+      }
     >
+      {studioMode === "ai" ? (
+        <AIImageStudio initialPrompt={initialTitle} />
+      ) : (
+        <>
       {error && (
         <div className="rounded-md border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#DC2626]">
           {error}
@@ -554,6 +588,8 @@ function PostCreatorInner() {
           </div>
         </div>
       )}
+        </>
+      )}
     </AppShell>
   );
 }
@@ -573,3 +609,4 @@ export default function PostCreatorPage() {
     </Suspense>
   );
 }
+

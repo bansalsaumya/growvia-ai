@@ -10,6 +10,8 @@ import {
   verifyOAuthState,
 } from "@/lib/social/crypto";
 import { AAROHI_STARTER_BRAND } from "@/lib/social/starter-brand";
+import { getImageProviderStatus } from "@/lib/social/image-gen";
+import { buildBrandAwareImagePrompt } from "@/lib/social/image-prompt";
 
 describe("Lead Scoring Engine", () => {
   it("scores a business with no website higher for Website Development opportunity", () => {
@@ -89,6 +91,35 @@ describe("Social Media Manager Crypto & Starter Brand", () => {
   it("provides Aarohi Enterprise starter brand with 10 products", () => {
     expect(AAROHI_STARTER_BRAND.business_name).toBe("Aarohi Enterprise");
     expect(AAROHI_STARTER_BRAND.products_services.length).toBe(10);
+  });
+
+  it("builds brand-aware image prompts preserving accurate contact details and returns provider status", () => {
+    const status = getImageProviderStatus();
+    expect(typeof status.gemini.configured).toBe("boolean");
+    expect(typeof status.openai.configured).toBe("boolean");
+
+    const prompt = buildBrandAwareImagePrompt({
+      brand: {
+        ...AAROHI_STARTER_BRAND,
+        id: "b1",
+        owner_id: "u1",
+        reference_assets_json: [],
+        is_active: true,
+        created_at: "",
+        updated_at: "",
+      },
+      knowledge: null,
+      userPrompt: "Showcase flame laminated foam fabric",
+      style: "industrial",
+      includeLogo: true,
+      includeWebsite: true,
+      includeContact: true,
+      hasReferences: true,
+    });
+    expect(prompt).toContain("Aarohi Enterprise");
+    expect(prompt).toContain("+91 8000833222");
+    expect(prompt).toContain("https://aarohifoamlamination.com");
+    expect(prompt).toContain("Preserve the actual appearance");
   });
 });
 
