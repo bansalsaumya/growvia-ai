@@ -55,7 +55,7 @@ export function getOpenAIImageModel(): string {
 }
 
 export function getHuggingFaceImageModel(): string {
-  return process.env.HF_IMAGE_MODEL || "black-forest-labs/FLUX.1-schnell";
+  return process.env.HF_IMAGE_MODEL || "stabilityai/stable-diffusion-3-medium-diffusers";
 }
 
 export function getImageProviderStatus() {
@@ -312,52 +312,117 @@ async function generateWithHuggingFace(params: {
     );
   }
 
-  const model = getHuggingFaceImageModel();
   const dims = hfDimensionsFor(params.aspect);
+  const candidates = process.env.HF_IMAGE_MODEL
+    ? [process.env.HF_IMAGE_MODEL]
+    : ["stabilityai/stable-diffusion-3-medium-diffusers"];
 
-  const resp = await fetch(
-    `https://router.huggingface.co/hf-inference/models/${model}`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        inputs: params.prompt,
-        parameters: {
-          width: dims.width,
-          height: dims.height,
+  let lastErr: ImageGenError | null = null;
+
+  for (const model of candidates) {
+    const resp = await fetch(
+      `https://router.huggingface.co/hf-inference/models/${model}`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
         },
-      }),
-      signal: AbortSignal.timeout(110000),
-    }
-  );
+        body: JSON.stringify({
+          inputs: params.prompt,
+          parameters: {
+            width: dims.width,
+            height: dims.height,
+          },
+        }),
+        signal: AbortSignal.timeout(110000),
+      }
+    );
 
-  const contentType = resp.headers.get("content-type") || "";
-  if (!resp.ok || contentType.includes("application/json")) {
-    const errJson = await resp.json().catch(() => ({}));
-    const msg = errJson?.error || `Hugging Face returned HTTP ${resp.status}`;
-    throw classifyHttpError("huggingface", resp.status, String(msg));
+    const contentType = resp.headers.get("content-type") || "";
+    if (!resp.ok || contentType.includes("application/json")) {
+      const errJson = await resp.json().catch(() => ({}));
+      const msg = errJson?.error || `Hugging Face returned HTTP ${resp.status}`;
+      lastErr = classifyHttpError("huggingface", resp.status, String(msg));
+      continue;
+    }
+
+    const buf = Buffer.from(await resp.arrayBuffer());
+    if (buf.byteLength > 0) {
+      return {
+        mimeType: contentType.startsWith("image/") ? contentType : "image/jpeg",
+        base64: buf.toString("base64"),
+        provider: "huggingface",
+        model,
+        modelNote: "",
+      };
+    }
   }
 
-  const buf = Buffer.from(await resp.arrayBuffer());
-  if (buf.byteLength === 0) {
-    throw new ImageGenError(
+  // Fallback to fal-ai via Hugging Face Router (same HF_API_KEY)
+  try {
+    const falResp = await fetch(
+      "https://router.huggingface.co/fal-ai/fal-ai/flux/schnell",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          prompt: params.prompt,
+          image_size: { width: dims.width, height: dims.height },
+          num_images: 1,
+        }),
+        signal: AbortSignal.timeout(110000),
+      }
+    );
+
+    if (falResp.ok) {
+      const falJson = await falResp.json().catch(() => null);
+      const imageUrl = falJson?.images?.[0]?.url;
+      if (imageUrl) {
+        const imgResp = await fetch(imageUrl, { signal: AbortSignal.timeout(30000) });
+        if (imgResp.ok) {
+          const buf = Buffer.from(await imgResp.arrayBuffer());
+          const ct = imgResp.headers.get("content-type") || "image/jpeg";
+          return {
+            mimeType: ct,
+            base64: buf.toString("base64"),
+            provider: "huggingface",
+            model: "fal-ai/flux/schnell",
+            modelNote: "",
+          };
+        }
+      }
+    } else {
+      const errJson = await falResp.json().catch(() => ({}));
+      lastErr = classifyHttpError(
+        "huggingface",
+        falResp.status,
+        String(errJson?.error || errJson?.detail || `HTTP ${falResp.status}`)
+      );
+    }
+  } catch (e) {
+    if (!lastErr) {
+      lastErr = new ImageGenError(
+        "provider_error",
+        e instanceof Error ? e.message : "Hugging Face request failed",
+        "huggingface",
+        500
+      );
+    }
+  }
+
+  throw (
+    lastErr ??
+    new ImageGenError(
       "no_image_returned",
-      "Hugging Face returned empty image data.",
+      "Hugging Face returned no image data.",
       "huggingface",
       502
-    );
-  }
-
-  return {
-    mimeType: contentType.startsWith("image/") ? contentType : "image/jpeg",
-    base64: buf.toString("base64"),
-    provider: "huggingface",
-    model,
-    modelNote: "",
-  };
+    )
+  );
 }
 
 export async function generateImage(params: {
