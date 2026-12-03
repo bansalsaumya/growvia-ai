@@ -218,3 +218,4 @@ export interface SocialModuleStatus {
   videoWorkerConfigured: boolean;
   externalVideoApiConfigured: boolean;
 }
+

@@ -3,6 +3,13 @@ import { calculateLeadScore } from "@/lib/agents/scoring";
 import { normalizeWebsiteUrl } from "@/lib/agents/lead-hunter";
 import { mapReplyCategoryToLeadStatus } from "@/lib/agents/closer";
 import { getIntegrationConfigStatus } from "@/lib/env";
+import {
+  encryptToken,
+  decryptToken,
+  signOAuthState,
+  verifyOAuthState,
+} from "@/lib/social/crypto";
+import { AAROHI_STARTER_BRAND } from "@/lib/social/starter-brand";
 
 describe("Lead Scoring Engine", () => {
   it("scores a business with no website higher for Website Development opportunity", () => {
@@ -62,6 +69,26 @@ describe("Environment Config Status", () => {
     expect(typeof status.supabase).toBe("boolean");
     expect(typeof status.gemini).toBe("boolean");
     expect(typeof status.anthropic).toBe("boolean");
+  });
+});
+
+describe("Social Media Manager Crypto & Starter Brand", () => {
+  it("encrypts/decrypts tokens and verifies signed OAuth state", () => {
+    process.env.SOCIAL_TOKEN_ENCRYPTION_KEY = "unit-test-secret-key-32-chars!!";
+    const encrypted = encryptToken("meta_token_123");
+    expect(encrypted).not.toContain("meta_token_123");
+    expect(decryptToken(encrypted)).toBe("meta_token_123");
+
+    const state = signOAuthState({ ownerId: "u1", brandId: "b1" });
+    const verified = verifyOAuthState(state);
+    expect(verified?.ownerId).toBe("u1");
+    expect(verified?.brandId).toBe("b1");
+    expect(verifyOAuthState(`${state}tamper`)).toBeNull();
+  });
+
+  it("provides Aarohi Enterprise starter brand with 10 products", () => {
+    expect(AAROHI_STARTER_BRAND.business_name).toBe("Aarohi Enterprise");
+    expect(AAROHI_STARTER_BRAND.products_services.length).toBe(10);
   });
 });
 

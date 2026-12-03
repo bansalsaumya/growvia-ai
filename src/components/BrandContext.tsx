@@ -110,3 +110,4 @@ export function BrandProvider({ children }: { children: React.ReactNode }) {
 export function useBrand() {
   return useContext(BrandContext);
 }
+

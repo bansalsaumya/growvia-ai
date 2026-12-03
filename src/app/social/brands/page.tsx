@@ -738,3 +738,4 @@ export default function ClientBrandsPage() {
     </AppShell>
   );
 }
+

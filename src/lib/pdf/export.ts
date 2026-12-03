@@ -1,4 +1,5 @@
 import type { AuditIssue, Proposal } from "@/types/database";
+import type { Brand } from "@/types/social";
 
 export interface PrintableAudit {
   website_url: string | null;
@@ -220,4 +221,65 @@ export function exportProposalPdf(proposal: Proposal, businessName: string) {
   `;
 
   openPrintDocument(`${businessName} - Project Proposal`, bodyHtml);
+}
+
+export function exportSocialReportPdf(
+  report: {
+    report_period: string;
+    date_from: string;
+    date_to: string;
+    metrics_summary_json: Record<string, unknown>;
+    ai_observations: string;
+    recommendations: string[];
+  },
+  brand: Brand
+) {
+  const m = report.metrics_summary_json || {};
+  const primary = brand.primary_color || "#1E3A5F";
+  const recsHtml = (report.recommendations ?? [])
+    .map((r) => `<li style="margin-bottom:6px;font-size:13px;">${escapeHtml(r)}</li>`)
+    .join("");
+
+  const bodyHtml = `
+    <div class="header" style="border-bottom-color:${escapeHtml(primary)};">
+      <div>
+        <div class="brand" style="color:${escapeHtml(primary)};">${escapeHtml(
+          brand.business_name
+        )}</div>
+        <div class="sub">Social Media Monthly Performance Report (${escapeHtml(
+          report.report_period
+        )})</div>
+      </div>
+      <div class="meta">
+        <div><strong>${escapeHtml(report.date_from)} to ${escapeHtml(
+          report.date_to
+        )}</strong></div>
+        <div>${escapeHtml(brand.instagram_handle || "")}</div>
+      </div>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <div class="card-label">Posts Tracked</div>
+        <div class="card-val">${escapeHtml(String(m.postsCount ?? 0))}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Total Reach</div>
+        <div class="card-val">${escapeHtml(String(m.totalReach ?? "N/A"))}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Engagement</div>
+        <div class="card-val">${escapeHtml(String(m.totalEngagement ?? 0))}</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Enquiries</div>
+        <div class="card-val">${escapeHtml(String(m.enquiriesCount ?? 0))}</div>
+      </div>
+    </div>
+    <h2 style="color:${escapeHtml(primary)};">Measured Observations</h2>
+    <p style="font-size:13px;">${escapeHtml(report.ai_observations)}</p>
+    <h2 style="color:${escapeHtml(primary)};">Next Month Recommendations</h2>
+    <ul>${recsHtml}</ul>
+  `;
+
+  openPrintDocument(`${brand.business_name} - Social Report`, bodyHtml);
 }

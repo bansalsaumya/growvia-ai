@@ -47,3 +47,4 @@ export const AAROHI_STARTER_BRAND = {
   product_specifications:
     "Custom thickness foam-to-fabric and multi-layer lamination for bags, luggage, automotive seat covers, mesh, fur, and orthopaedic supports.",
 };
+
