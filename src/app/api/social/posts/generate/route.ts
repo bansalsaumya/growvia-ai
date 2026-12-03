@@ -186,7 +186,11 @@ export async function POST(req: NextRequest) {
     const brand = brandRes.data;
     const knowledge = brainRes.data ?? null;
     const selectedProvider: ImageProviderName =
-      provider === "openai" ? "openai" : "gemini";
+      provider === "openai"
+        ? "openai"
+        : provider === "huggingface"
+          ? "huggingface"
+          : "gemini";
     const selectedAspect: ImageAspect = ["1:1", "4:5", "9:16", "16:9"].includes(
       aspect
     )

@@ -4,7 +4,7 @@
  * Never returns placeholder images: every failure throws an ImageGenError.
  */
 
-export type ImageProviderName = "gemini" | "openai";
+export type ImageProviderName = "gemini" | "openai" | "huggingface";
 export type ImageAspect = "1:1" | "4:5" | "9:16" | "16:9";
 
 export interface ReferenceImage {
@@ -54,7 +54,19 @@ export function getOpenAIImageModel(): string {
   return process.env.OPENAI_IMAGE_MODEL || "gpt-image-1";
 }
 
+export function getHuggingFaceImageModel(): string {
+  return process.env.HF_IMAGE_MODEL || "black-forest-labs/FLUX.1-schnell";
+}
+
 export function getImageProviderStatus() {
+  const defaultProvider: ImageProviderName =
+    process.env.IMAGE_PROVIDER === "openai"
+      ? "openai"
+      : process.env.IMAGE_PROVIDER === "huggingface" ||
+          (!process.env.OPENAI_API_KEY && Boolean(process.env.HF_API_KEY))
+        ? "huggingface"
+        : "gemini";
+
   return {
     gemini: {
       configured: Boolean(process.env.GEMINI_API_KEY),
@@ -69,9 +81,14 @@ export function getImageProviderStatus() {
       billingNote: "OpenAI Image API is a paid, usage-billed API.",
       pricingUrl: "https://openai.com/api/pricing/",
     },
-    defaultProvider: (process.env.IMAGE_PROVIDER === "openai"
-      ? "openai"
-      : "gemini") as ImageProviderName,
+    huggingface: {
+      configured: Boolean(process.env.HF_API_KEY),
+      model: getHuggingFaceImageModel(),
+      billingNote:
+        "Hugging Face Inference API offers a free tier with no credit card required (rate-limited).",
+      pricingUrl: "https://huggingface.co/settings/tokens",
+    },
+    defaultProvider,
     costPerImageUsd: process.env.IMAGE_COST_PER_IMAGE_USD
       ? Number(process.env.IMAGE_COST_PER_IMAGE_USD)
       : null,
@@ -274,15 +291,84 @@ async function generateWithOpenAI(params: {
   };
 }
 
+function hfDimensionsFor(aspect: ImageAspect): { width: number; height: number } {
+  if (aspect === "4:5") return { width: 896, height: 1120 };
+  if (aspect === "9:16") return { width: 768, height: 1344 };
+  if (aspect === "16:9") return { width: 1344, height: 768 };
+  return { width: 1024, height: 1024 };
+}
+
+async function generateWithHuggingFace(params: {
+  prompt: string;
+  aspect: ImageAspect;
+}): Promise<GeneratedImage> {
+  const apiKey = process.env.HF_API_KEY;
+  if (!apiKey) {
+    throw new ImageGenError(
+      "not_configured",
+      "HF_API_KEY is not configured. Create a free token at huggingface.co/settings/tokens and add HF_API_KEY in Vercel.",
+      "huggingface",
+      400
+    );
+  }
+
+  const model = getHuggingFaceImageModel();
+  const dims = hfDimensionsFor(params.aspect);
+
+  const resp = await fetch(
+    `https://router.huggingface.co/hf-inference/models/${model}`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        inputs: params.prompt,
+        parameters: {
+          width: dims.width,
+          height: dims.height,
+        },
+      }),
+      signal: AbortSignal.timeout(110000),
+    }
+  );
+
+  const contentType = resp.headers.get("content-type") || "";
+  if (!resp.ok || contentType.includes("application/json")) {
+    const errJson = await resp.json().catch(() => ({}));
+    const msg = errJson?.error || `Hugging Face returned HTTP ${resp.status}`;
+    throw classifyHttpError("huggingface", resp.status, String(msg));
+  }
+
+  const buf = Buffer.from(await resp.arrayBuffer());
+  if (buf.byteLength === 0) {
+    throw new ImageGenError(
+      "no_image_returned",
+      "Hugging Face returned empty image data.",
+      "huggingface",
+      502
+    );
+  }
+
+  return {
+    mimeType: contentType.startsWith("image/") ? contentType : "image/jpeg",
+    base64: buf.toString("base64"),
+    provider: "huggingface",
+    model,
+    modelNote: "",
+  };
+}
+
 export async function generateImage(params: {
   provider: ImageProviderName;
   prompt: string;
   aspect: ImageAspect;
   references: ReferenceImage[];
 }): Promise<GeneratedImage> {
-  return params.provider === "openai"
-    ? generateWithOpenAI(params)
-    : generateWithGemini(params);
+  if (params.provider === "openai") return generateWithOpenAI(params);
+  if (params.provider === "huggingface") return generateWithHuggingFace(params);
+  return generateWithGemini(params);
 }
 
 /** Fetch a remote image (e.g. Media Library public URL) as a reference. */

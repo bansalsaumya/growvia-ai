@@ -30,7 +30,13 @@ interface ProviderStatus {
     billingNote: string;
     pricingUrl: string;
   };
-  defaultProvider: "gemini" | "openai";
+  huggingface?: {
+    configured: boolean;
+    model: string;
+    billingNote: string;
+    pricingUrl: string;
+  };
+  defaultProvider: "gemini" | "openai" | "huggingface";
   costPerImageUsd: number | null;
 }
 
@@ -56,7 +62,9 @@ export function AIImageStudio({ initialPrompt = "" }: { initialPrompt?: string }
 
   const [mode, setMode] = useState<"single" | "carousel">("single");
   const [slideCount, setSlideCount] = useState(4);
-  const [provider, setProvider] = useState<"gemini" | "openai">("gemini");
+  const [provider, setProvider] = useState<"gemini" | "openai" | "huggingface">(
+    "huggingface"
+  );
   const [aspect, setAspect] = useState<"1:1" | "4:5" | "9:16" | "16:9">("1:1");
   const [style, setStyle] = useState<
     "premium" | "minimal" | "pastel" | "corporate" | "industrial" | "realistic"
@@ -291,6 +299,14 @@ export function AIImageStudio({ initialPrompt = "" }: { initialPrompt?: string }
                 }`}
                 variant={status.openai.configured ? "info" : "neutral"}
               />
+              {status.huggingface && (
+                <StatusBadge
+                  label={`Hugging Face (${status.huggingface.model.split("/").pop()}): ${
+                    status.huggingface.configured ? "Ready (Free)" : "Not Configured"
+                  }`}
+                  variant={status.huggingface.configured ? "success" : "warning"}
+                />
+              )}
             </div>
             <span className="text-[#64748B]">
               Note: Real AI image generation requires active API billing/quota.
@@ -416,12 +432,15 @@ export function AIImageStudio({ initialPrompt = "" }: { initialPrompt?: string }
               <select
                 value={provider}
                 onChange={(e) =>
-                  setProvider(e.target.value as "gemini" | "openai")
+                  setProvider(
+                    e.target.value as "gemini" | "openai" | "huggingface"
+                  )
                 }
                 className="w-full rounded border border-[#E2E8F0] px-2.5 py-1.5 text-xs"
               >
-                <option value="gemini">Google Gemini Image</option>
-                <option value="openai">OpenAI Image API</option>
+                <option value="huggingface">Hugging Face FLUX (Free Tier)</option>
+                <option value="gemini">Google Gemini Image (Billing)</option>
+                <option value="openai">OpenAI Image API (Paid)</option>
               </select>
             </div>
             {mode === "carousel" && (
