@@ -17,8 +17,25 @@ import {
   LogOut,
   Menu,
   X,
+  ChevronDown,
+  ChevronRight,
+  Share2,
+  Building2,
+  Link2,
+  Brain,
+  TrendingUp,
+  Lightbulb,
+  CalendarDays,
+  Image as ImageIcon,
+  Film,
+  FolderOpen,
+  Clock,
+  MessageSquare,
+  FileBarChart,
+  Sliders,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { useBrand } from "@/components/BrandContext";
 
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -31,6 +48,23 @@ const NAV_ITEMS = [
   { href: "/automation", label: "Automation Center", icon: Bot },
   { href: "/reports", label: "Reports", icon: BarChart3 },
   { href: "/settings", label: "Settings", icon: Settings },
+];
+
+const SOCIAL_NAV_ITEMS = [
+  { href: "/social", label: "Social Dashboard", icon: Share2 },
+  { href: "/social/brands", label: "Client Brands", icon: Building2 },
+  { href: "/social/accounts", label: "Connected Accounts", icon: Link2 },
+  { href: "/social/brand-brain", label: "AI Brand Brain", icon: Brain },
+  { href: "/social/analytics", label: "Account Analytics", icon: TrendingUp },
+  { href: "/social/ideas", label: "Idea Studio", icon: Lightbulb },
+  { href: "/social/calendar", label: "Content Calendar", icon: CalendarDays },
+  { href: "/social/post-creator", label: "Post Creator", icon: ImageIcon },
+  { href: "/social/reel-creator", label: "Reel Creator", icon: Film },
+  { href: "/social/media", label: "Media Library", icon: FolderOpen },
+  { href: "/social/queue", label: "Publishing Queue", icon: Clock },
+  { href: "/social/comments", label: "Comments & Enquiries", icon: MessageSquare },
+  { href: "/social/reports", label: "Social Reports", icon: FileBarChart },
+  { href: "/social/automation", label: "Automation Settings", icon: Sliders },
 ];
 
 export function AppShell({
@@ -46,7 +80,10 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const isSocialRoute = pathname.startsWith("/social");
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [socialOpen, setSocialOpen] = useState(isSocialRoute);
+  const { brands, activeBrand, setActiveBrandId } = useBrand();
 
   async function handleLogout() {
     const supabase = createClient();
@@ -98,6 +135,57 @@ export function AppShell({
             </Link>
           );
         })}
+
+        {/* Expandable Social Media Manager Section */}
+        <div className="mt-3 border-t border-white/10 pt-3">
+          <button
+            type="button"
+            onClick={() => setSocialOpen((prev) => !prev)}
+            className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+              isSocialRoute
+                ? "bg-white/15 text-white"
+                : "text-white/85 hover:bg-white/10 hover:text-white"
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Share2 className="h-4 w-4 shrink-0" />
+              <span>Social Media Manager</span>
+            </span>
+            {socialOpen ? (
+              <ChevronDown className="h-4 w-4 shrink-0" />
+            ) : (
+              <ChevronRight className="h-4 w-4 shrink-0" />
+            )}
+          </button>
+
+          {socialOpen && (
+            <div className="mt-1 space-y-0.5 pl-2">
+              {SOCIAL_NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active =
+                  item.href === "/social"
+                    ? pathname === "/social"
+                    : pathname.startsWith(item.href);
+
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileOpen(false)}
+                    className={`flex items-center gap-2.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                      active
+                        ? "bg-[#3B82F6] text-white"
+                        : "text-white/75 hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </nav>
 
       <div className="border-t border-white/10 p-3">
@@ -151,7 +239,35 @@ export function AppShell({
                 )}
               </div>
             </div>
-            {actions && <div className="flex items-center gap-2">{actions}</div>}
+            <div className="flex flex-wrap items-center gap-2">
+              {(isSocialRoute || brands.length > 0) && (
+                <div className="flex items-center gap-2 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5">
+                  <Building2 className="h-3.5 w-3.5 text-[#64748B]" />
+                  {brands.length > 0 ? (
+                    <select
+                      aria-label="Active Client Brand"
+                      value={activeBrand?.id ?? ""}
+                      onChange={(e) => setActiveBrandId(e.target.value)}
+                      className="bg-transparent text-xs font-medium text-[#1E293B] focus:outline-none"
+                    >
+                      {brands.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.business_name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Link
+                      href="/social/brands"
+                      className="text-xs font-medium text-[#3B82F6] hover:underline"
+                    >
+                      + Add Brand
+                    </Link>
+                  )}
+                </div>
+              )}
+              {actions && <div className="flex items-center gap-2">{actions}</div>}
+            </div>
           </div>
         </header>
 

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { BrandProvider } from "@/components/BrandContext";
 
 export const metadata: Metadata = {
   title: "Growvia AI — Freelance Management & Automation",
@@ -14,7 +15,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-[#F8FAFC] text-[#1E293B]">{children}</body>
+      <body className="min-h-screen bg-[#F8FAFC] text-[#1E293B]">
+        <BrandProvider>{children}</BrandProvider>
+      </body>
     </html>
   );
 }
