@@ -4,7 +4,7 @@
  * Never returns placeholder images: every failure throws an ImageGenError.
  */
 
-export type ImageProviderName = "gemini" | "openai" | "huggingface";
+export type ImageProviderName = "gemini" | "openai" | "huggingface" | "cloudflare";
 export type ImageAspect = "1:1" | "4:5" | "9:16" | "16:9";
 
 export interface ReferenceImage {
@@ -58,14 +58,23 @@ export function getHuggingFaceImageModel(): string {
   return process.env.HF_IMAGE_MODEL || "fal-ai/flux/schnell";
 }
 
+export function getCloudflareImageModel(): string {
+  return process.env.CLOUDFLARE_IMAGE_MODEL || "@cf/black-forest-labs/flux-1-schnell";
+}
+
 export function getImageProviderStatus() {
+  const cfConfigured = Boolean(
+    process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN
+  );
   const defaultProvider: ImageProviderName =
     process.env.IMAGE_PROVIDER === "openai"
       ? "openai"
-      : process.env.IMAGE_PROVIDER === "huggingface" ||
-          (!process.env.OPENAI_API_KEY && Boolean(process.env.HF_API_KEY))
-        ? "huggingface"
-        : "gemini";
+      : process.env.IMAGE_PROVIDER === "cloudflare" || cfConfigured
+        ? "cloudflare"
+        : process.env.IMAGE_PROVIDER === "huggingface" ||
+            (!process.env.OPENAI_API_KEY && Boolean(process.env.HF_API_KEY))
+          ? "huggingface"
+          : "gemini";
 
   return {
     gemini: {
@@ -85,8 +94,15 @@ export function getImageProviderStatus() {
       configured: Boolean(process.env.HF_API_KEY),
       model: getHuggingFaceImageModel(),
       billingNote:
-        "Hugging Face Inference API offers a free tier with no credit card required (rate-limited).",
+        "Hugging Face Inference Providers may require pre-paid credits or PRO.",
       pricingUrl: "https://huggingface.co/settings/tokens",
+    },
+    cloudflare: {
+      configured: cfConfigured,
+      model: getCloudflareImageModel(),
+      billingNote:
+        "Cloudflare Workers AI Free Plan includes 10,000 free Neurons/day (no credit card required).",
+      pricingUrl: "https://dash.cloudflare.com/",
     },
     defaultProvider,
     costPerImageUsd: process.env.IMAGE_COST_PER_IMAGE_USD
@@ -388,6 +404,96 @@ async function generateWithHuggingFace(params: {
   };
 }
 
+async function generateWithCloudflare(params: {
+  prompt: string;
+  aspect: ImageAspect;
+}): Promise<GeneratedImage> {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const apiToken = process.env.CLOUDFLARE_API_TOKEN;
+  if (!accountId || !apiToken) {
+    throw new ImageGenError(
+      "not_configured",
+      "CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are not configured. Create a free Cloudflare account (10,000 free Neurons/day, no card required) and add both in Vercel.",
+      "cloudflare",
+      400
+    );
+  }
+
+  const model = getCloudflareImageModel();
+  const dims = hfDimensionsFor(params.aspect);
+
+  const resp = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(
+      accountId
+    )}/ai/run/${model}`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        prompt: params.prompt,
+        steps: 4,
+        width: dims.width,
+        height: dims.height,
+      }),
+      signal: AbortSignal.timeout(110000),
+    }
+  );
+
+  const contentType = resp.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    const json = await resp.json().catch(() => ({}));
+    if (!resp.ok || json?.success === false) {
+      const msg =
+        json?.errors?.[0]?.message ||
+        json?.error ||
+        `Cloudflare Workers AI returned HTTP ${resp.status}`;
+      throw classifyHttpError("cloudflare", resp.status, String(msg));
+    }
+    const base64 = json?.result?.image;
+    if (!base64) {
+      throw new ImageGenError(
+        "no_image_returned",
+        "Cloudflare Workers AI returned no image data.",
+        "cloudflare",
+        502
+      );
+    }
+    return {
+      mimeType: "image/jpeg",
+      base64,
+      provider: "cloudflare",
+      model,
+      modelNote: "",
+    };
+  }
+
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => `HTTP ${resp.status}`);
+    throw classifyHttpError("cloudflare", resp.status, errText);
+  }
+
+  const buf = Buffer.from(await resp.arrayBuffer());
+  if (buf.byteLength === 0) {
+    throw new ImageGenError(
+      "no_image_returned",
+      "Cloudflare Workers AI returned empty image bytes.",
+      "cloudflare",
+      502
+    );
+  }
+
+  return {
+    mimeType: contentType.startsWith("image/") ? contentType : "image/png",
+    base64: buf.toString("base64"),
+    provider: "cloudflare",
+    model,
+    modelNote: "",
+  };
+}
+
 export async function generateImage(params: {
   provider: ImageProviderName;
   prompt: string;
@@ -396,6 +502,7 @@ export async function generateImage(params: {
 }): Promise<GeneratedImage> {
   if (params.provider === "openai") return generateWithOpenAI(params);
   if (params.provider === "huggingface") return generateWithHuggingFace(params);
+  if (params.provider === "cloudflare") return generateWithCloudflare(params);
   return generateWithGemini(params);
 }
 

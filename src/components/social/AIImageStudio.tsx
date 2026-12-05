@@ -36,7 +36,13 @@ interface ProviderStatus {
     billingNote: string;
     pricingUrl: string;
   };
-  defaultProvider: "gemini" | "openai" | "huggingface";
+  cloudflare?: {
+    configured: boolean;
+    model: string;
+    billingNote: string;
+    pricingUrl: string;
+  };
+  defaultProvider: "gemini" | "openai" | "huggingface" | "cloudflare";
   costPerImageUsd: number | null;
 }
 
@@ -62,9 +68,9 @@ export function AIImageStudio({ initialPrompt = "" }: { initialPrompt?: string }
 
   const [mode, setMode] = useState<"single" | "carousel">("single");
   const [slideCount, setSlideCount] = useState(4);
-  const [provider, setProvider] = useState<"gemini" | "openai" | "huggingface">(
-    "huggingface"
-  );
+  const [provider, setProvider] = useState<
+    "gemini" | "openai" | "huggingface" | "cloudflare"
+  >("cloudflare");
   const [aspect, setAspect] = useState<"1:1" | "4:5" | "9:16" | "16:9">("1:1");
   const [style, setStyle] = useState<
     "premium" | "minimal" | "pastel" | "corporate" | "industrial" | "realistic"
@@ -299,12 +305,20 @@ export function AIImageStudio({ initialPrompt = "" }: { initialPrompt?: string }
                 }`}
                 variant={status.openai.configured ? "info" : "neutral"}
               />
+              {status.cloudflare && (
+                <StatusBadge
+                  label={`Cloudflare FLUX (${status.cloudflare.model.split("/").pop()}): ${
+                    status.cloudflare.configured ? "Ready (Free)" : "Not Configured"
+                  }`}
+                  variant={status.cloudflare.configured ? "success" : "warning"}
+                />
+              )}
               {status.huggingface && (
                 <StatusBadge
                   label={`Hugging Face (${status.huggingface.model.split("/").pop()}): ${
-                    status.huggingface.configured ? "Ready (Free)" : "Not Configured"
+                    status.huggingface.configured ? "Key Present" : "Not Configured"
                   }`}
-                  variant={status.huggingface.configured ? "success" : "warning"}
+                  variant={status.huggingface.configured ? "info" : "neutral"}
                 />
               )}
             </div>
@@ -433,12 +447,19 @@ export function AIImageStudio({ initialPrompt = "" }: { initialPrompt?: string }
                 value={provider}
                 onChange={(e) =>
                   setProvider(
-                    e.target.value as "gemini" | "openai" | "huggingface"
+                    e.target.value as
+                      | "gemini"
+                      | "openai"
+                      | "huggingface"
+                      | "cloudflare"
                   )
                 }
                 className="w-full rounded border border-[#E2E8F0] px-2.5 py-1.5 text-xs"
               >
-                <option value="huggingface">Hugging Face FLUX (Free Tier)</option>
+                <option value="cloudflare">
+                  Cloudflare Workers AI FLUX (Free 10k Neurons/day)
+                </option>
+                <option value="huggingface">Hugging Face FLUX (Credits)</option>
                 <option value="gemini">Google Gemini Image (Billing)</option>
                 <option value="openai">OpenAI Image API (Paid)</option>
               </select>

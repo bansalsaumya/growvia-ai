@@ -188,9 +188,11 @@ export async function POST(req: NextRequest) {
     const selectedProvider: ImageProviderName =
       provider === "openai"
         ? "openai"
-        : provider === "huggingface"
-          ? "huggingface"
-          : "gemini";
+        : provider === "cloudflare"
+          ? "cloudflare"
+          : provider === "huggingface"
+            ? "huggingface"
+            : "gemini";
     const selectedAspect: ImageAspect = ["1:1", "4:5", "9:16", "16:9"].includes(
       aspect
     )
